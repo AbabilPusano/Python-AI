@@ -10,7 +10,7 @@ net = cv2.dnn.readNetFromCaffe(
 )
 
 # Akses webcam
-cap = cv2.VideoCapture(0)
+cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
 
 while True:
     ret, frame = cap.read()
