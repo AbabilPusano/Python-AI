@@ -1,9 +1,8 @@
-# pip install opencv-python mediapipe numpy keyboard
+# pip install opencv-python mediapipe numpy
 
 import cv2
 import mediapipe as mp
 import numpy as np
-import keyboard
 import math
 import os
 import time
@@ -31,7 +30,7 @@ def main():
     mp_drawing = mp.solutions.drawing_utils
 
     hands = mp_hands.Hands(
-        max_num_hands=1,
+        max_num_hands=2,
         model_complexity=1, 
         min_detection_confidence=0.5, 
         min_tracking_confidence=0.5
@@ -40,25 +39,39 @@ def main():
     arr = []
     cur = []
     draw = False
-    eraser_mode = False
     sx = None
     sy = None
+    writing_active = False  # controlled by left hand
 
     landmark_style = mp_drawing.DrawingSpec(color=(255, 255, 255), thickness=1, circle_radius=2)
     connection_style = mp_drawing.DrawingSpec(color=(29, 62, 73), thickness=2)
+    active_style = mp_drawing.DrawingSpec(color=(0, 255, 0), thickness=1, circle_radius=2)
+    active_conn = mp_drawing.DrawingSpec(color=(0, 200, 0), thickness=2)
+    inactive_style = mp_drawing.DrawingSpec(color=(0, 0, 255), thickness=1, circle_radius=2)
+    inactive_conn = mp_drawing.DrawingSpec(color=(0, 0, 200), thickness=2)
 
     os.makedirs("images", exist_ok=True)
-    in_box = False
-    box_x1, box_y1, box_x2, box_y2 = 20, 20, 180, 180
+    
+    # SAVE box (top-left)
+    save_in_box = False
+    save_x1, save_y1, save_x2, save_y2 = 20, 20, 180, 80
+    
+    # RESET box (bottom-right, will be calculated after getting frame size)
+    reset_in_box = False
 
     while vid.isOpened():
         success, img = vid.read()
         if not success:
             break
 
-        # Horizontal flip
         img = cv2.flip(img, 1)
         h, w, c = img.shape
+
+        # RESET box position (bottom-right)
+        reset_x1 = w - 180
+        reset_y1 = h - 80
+        reset_x2 = w - 20
+        reset_y2 = h - 20
 
         img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
         res = hands.process(img_rgb)
@@ -68,63 +81,63 @@ def main():
         cv2.rectangle(overlay, (0, 0), (w, h), (2, 6, 10), -1)
         img = cv2.addWeighted(overlay, 0.85, img, 0.15, 0)
 
-        if keyboard.is_pressed('z'):
-            eraser_mode = True
-        if keyboard.is_pressed('a'):
-            eraser_mode = False
+        # Draw SAVE button
+        cv2.rectangle(img, (save_x1, save_y1), (save_x2, save_y2), (0, 255, 0), 2)
+        cv2.putText(img, "SAVE", (50, 62), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2, cv2.LINE_AA)
 
-        shift = keyboard.is_pressed('shift')
-        if keyboard.is_pressed('space'):
-            arr = []
+        # Draw RESET button
+        cv2.rectangle(img, (reset_x1, reset_y1), (reset_x2, reset_y2), (0, 165, 255), 2)
+        cv2.putText(img, "RESET", (reset_x1 + 20, reset_y2 - 22), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 165, 255), 2, cv2.LINE_AA)
 
-        cv2.rectangle(img, (box_x1, box_y1), (box_x2, box_y2), (0, 255, 0), 2)
-        cv2.putText(img, "SAVE", (60, 110), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2, cv2.LINE_AA)
-
-        # Draw line data
+        # Draw existing strokes
         for path in arr:
             if len(path) >= 2:
-                pts = np.array([[p['x'], p['y']] for p in path], np.int32)
-                pts = pts.reshape((-1, 1, 2))
-                
+                pts = np.array([[p['x'], p['y']] for p in path], np.int32).reshape((-1, 1, 2))
                 cv2.polylines(img, [pts], False, (29, 62, 73), 15, cv2.LINE_AA)
                 cv2.polylines(img, [pts], False, (97, 208, 245), 6, cv2.LINE_AA)
 
-        if res.multi_hand_landmarks and len(res.multi_hand_landmarks) > 0:
-            lm = res.multi_hand_landmarks[0]
-            
-            state_text = "Terbuka" if is_hand_open(lm) else "Tertutup"
-            cv2.putText(img, state_text, (200, 60), cv2.FONT_HERSHEY_SIMPLEX, 1.5, (0, 255, 0) if state_text == "Terbuka" else (0, 0, 255), 3, cv2.LINE_AA)
-            
-            all_in_box = True
-            for lmk in lm.landmark:
-                cx, cy = int(lmk.x * w), int(lmk.y * h)
-                if not (box_x1 <= cx <= box_x2 and box_y1 <= cy <= box_y2):
-                    all_in_box = False
-                    break
-            
-            if all_in_box and not in_box:
-                black_bg = np.zeros((h, w, 3), dtype=np.uint8)
-                for path in arr:
-                    if len(path) >= 2:
-                        pts = np.array([[p['x'], p['y']] for p in path], np.int32)
-                        pts = pts.reshape((-1, 1, 2))
-                        cv2.polylines(black_bg, [pts], False, (29, 62, 73), 15, cv2.LINE_AA)
-                        cv2.polylines(black_bg, [pts], False, (97, 208, 245), 6, cv2.LINE_AA)
-                filename = os.path.join("images", f"drawing_{int(time.time()*1000)}.png")
-                cv2.imwrite(filename, black_bg)
-                in_box = True
-                cv2.rectangle(img, (box_x1, box_y1), (box_x2, box_y2), (0, 255, 255), cv2.FILLED)
-            elif not all_in_box:
-                in_box = False
-                
-            if eraser_mode:
-                l_style = mp_drawing.DrawingSpec(color=(255, 0, 0), thickness=1, circle_radius=2)
-                c_style = mp_drawing.DrawingSpec(color=(255, 0, 0), thickness=2)
-                mp_drawing.draw_landmarks(img, lm, mp_hands.HAND_CONNECTIONS, l_style, c_style)
-            else:
-                mp_drawing.draw_landmarks(img, lm, mp_hands.HAND_CONNECTIONS, landmark_style, connection_style)
+        # Identify left and right hands
+        left_hand = None
+        right_hand = None
 
-            ind = lm.landmark[8]
+        if res.multi_hand_landmarks and res.multi_handedness:
+            for lm, handedness in zip(res.multi_hand_landmarks, res.multi_handedness):
+                label = handedness.classification[0].label
+                # MediaPipe labels are mirrored (flipped image), so "Left" in mediapipe = right on screen
+                if label == "Left":  # This is actually left hand on screen (because flipped)
+                    left_hand = lm
+                elif label == "Right":  # This is actually right hand on screen
+                    right_hand = lm
+
+        # Process LEFT hand (control hand - open/closed detection)
+        if left_hand is not None:
+            hand_open = is_hand_open(left_hand)
+            writing_active = not hand_open  # closed = active
+
+            # Display status
+            if hand_open:
+                status = "TERBUKA - Tidak Aktif"
+                color = (0, 0, 255)
+            else:
+                status = "TERTUTUP - Aktif Menulis"
+                color = (0, 255, 0)
+            
+            cv2.putText(img, status, (200, 50), cv2.FONT_HERSHEY_SIMPLEX, 1, color, 2, cv2.LINE_AA)
+
+            # Draw left hand landmarks
+            if hand_open:
+                mp_drawing.draw_landmarks(img, left_hand, mp_hands.HAND_CONNECTIONS, inactive_style, inactive_conn)
+            else:
+                mp_drawing.draw_landmarks(img, left_hand, mp_hands.HAND_CONNECTIONS, active_style, active_conn)
+        else:
+            writing_active = False
+            cv2.putText(img, "Tangan kiri tidak terdeteksi", (200, 50), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (100, 100, 100), 2, cv2.LINE_AA)
+
+        # Process RIGHT hand (drawing hand)
+        if right_hand is not None:
+            mp_drawing.draw_landmarks(img, right_hand, mp_hands.HAND_CONNECTIONS, landmark_style, connection_style)
+
+            ind = right_hand.landmark[8]
             rx = ind.x * w
             ry = ind.y * h
 
@@ -135,43 +148,59 @@ def main():
                 sx += (rx - sx) * 0.45
                 sy += (ry - sy) * 0.45
 
-            cursor_layer = img.copy()
-            if eraser_mode:
-                cv2.circle(cursor_layer, (int(sx), int(sy)), 30, (255, 0, 0), -1)
-                img = cv2.addWeighted(cursor_layer, 0.6, img, 0.4, 0)
-                if shift:
-                    new_arr = []
-                    for path in arr:
-                        new_path = []
-                        for p in path:
-                            dist = np.hypot(p['x'] - sx, p['y'] - sy)
-                            if dist > 30:
-                                new_path.append(p)
-                            else:
-                                if len(new_path) >= 2:
-                                    new_arr.append(new_path)
-                                new_path = []
-                        if len(new_path) >= 2:
-                            new_arr.append(new_path)
-                    arr = new_arr
-                    draw = False
-                else:
-                    draw = False
-            else:
-                if shift:
-                    cv2.circle(cursor_layer, (int(sx), int(sy)), 6, (255, 255, 255), -1)
-                    img = cv2.addWeighted(cursor_layer, 1.0, img, 0.0, 0)
-                else:
-                    cv2.circle(cursor_layer, (int(sx), int(sy)), 6, (97, 208, 245), -1)
-                    img = cv2.addWeighted(cursor_layer, 0.4, img, 0.6, 0)
+            # Check if right hand index finger is in SAVE box
+            all_in_save = True
+            for lmk in right_hand.landmark:
+                cx, cy = int(lmk.x * w), int(lmk.y * h)
+                if not (save_x1 <= cx <= save_x2 and save_y1 <= cy <= save_y2):
+                    all_in_save = False
+                    break
 
-            if not eraser_mode and shift:
+            if all_in_save and not save_in_box:
+                black_bg = np.zeros((h, w, 3), dtype=np.uint8)
+                for path in arr:
+                    if len(path) >= 2:
+                        pts = np.array([[p['x'], p['y']] for p in path], np.int32).reshape((-1, 1, 2))
+                        cv2.polylines(black_bg, [pts], False, (29, 62, 73), 15, cv2.LINE_AA)
+                        cv2.polylines(black_bg, [pts], False, (97, 208, 245), 6, cv2.LINE_AA)
+                filename = os.path.join("images", f"drawing_{int(time.time()*1000)}.png")
+                cv2.imwrite(filename, black_bg)
+                save_in_box = True
+                cv2.rectangle(img, (save_x1, save_y1), (save_x2, save_y2), (0, 255, 255), cv2.FILLED)
+            elif not all_in_save:
+                save_in_box = False
+
+            # Check if right hand is in RESET box
+            all_in_reset = True
+            for lmk in right_hand.landmark:
+                cx, cy = int(lmk.x * w), int(lmk.y * h)
+                if not (reset_x1 <= cx <= reset_x2 and reset_y1 <= cy <= reset_y2):
+                    all_in_reset = False
+                    break
+
+            if all_in_reset and not reset_in_box:
+                arr = []
+                cur = []
+                draw = False
+                reset_in_box = True
+                cv2.rectangle(img, (reset_x1, reset_y1), (reset_x2, reset_y2), (0, 255, 255), cv2.FILLED)
+            elif not all_in_reset:
+                reset_in_box = False
+
+            # Drawing cursor
+            cursor_layer = img.copy()
+            if writing_active:
+                cv2.circle(cursor_layer, (int(sx), int(sy)), 6, (255, 255, 255), -1)
+                img = cv2.addWeighted(cursor_layer, 1.0, img, 0.0, 0)
+
                 if not draw:
                     draw = True
                     cur = []
                     arr.append(cur)
                 cur.append({'x': sx, 'y': sy})
             else:
+                cv2.circle(cursor_layer, (int(sx), int(sy)), 6, (97, 208, 245), -1)
+                img = cv2.addWeighted(cursor_layer, 0.4, img, 0.6, 0)
                 draw = False
         else:
             draw = False
@@ -179,7 +208,7 @@ def main():
 
         cv2.imshow('Ramadan Pen', img)
 
-        if cv2.waitKey(1) & 0xFF == 27: # Esc key to quit
+        if cv2.waitKey(1) & 0xFF == 27:
             break
 
     vid.release()
