@@ -54,7 +54,8 @@ def main():
     
     # SAVE box (top-left)
     save_in_box = False
-    save_x1, save_y1, save_x2, save_y2 = 20, 20, 180, 80
+    save_x1, save_y1, save_x2, save_y2 = 20, 20, 250, 120
+    save_message_time = 0  # timestamp when save was triggered
     
     # RESET box (bottom-right, will be calculated after getting frame size)
     reset_in_box = False
@@ -68,8 +69,8 @@ def main():
         h, w, c = img.shape
 
         # RESET box position (bottom-right)
-        reset_x1 = w - 180
-        reset_y1 = h - 80
+        reset_x1 = w - 250
+        reset_y1 = h - 120
         reset_x2 = w - 20
         reset_y2 = h - 20
 
@@ -83,11 +84,11 @@ def main():
 
         # Draw SAVE button
         cv2.rectangle(img, (save_x1, save_y1), (save_x2, save_y2), (0, 255, 0), 2)
-        cv2.putText(img, "SAVE", (50, 62), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2, cv2.LINE_AA)
+        cv2.putText(img, "SAVE", (60, 85), cv2.FONT_HERSHEY_SIMPLEX, 1.5, (0, 255, 0), 3, cv2.LINE_AA)
 
         # Draw RESET button
         cv2.rectangle(img, (reset_x1, reset_y1), (reset_x2, reset_y2), (0, 165, 255), 2)
-        cv2.putText(img, "RESET", (reset_x1 + 20, reset_y2 - 22), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 165, 255), 2, cv2.LINE_AA)
+        cv2.putText(img, "RESET", (reset_x1 + 30, reset_y2 - 30), cv2.FONT_HERSHEY_SIMPLEX, 1.5, (0, 165, 255), 3, cv2.LINE_AA)
 
         # Draw existing strokes
         for path in arr:
@@ -148,15 +149,15 @@ def main():
                 sx += (rx - sx) * 0.45
                 sy += (ry - sy) * 0.45
 
-            # Check if right hand index finger is in SAVE box
-            all_in_save = True
-            for lmk in right_hand.landmark:
-                cx, cy = int(lmk.x * w), int(lmk.y * h)
-                if not (save_x1 <= cx <= save_x2 and save_y1 <= cy <= save_y2):
-                    all_in_save = False
-                    break
+            # Check if at least 3 fingertips are in SAVE box
+            fingertip_ids = [4, 8, 12, 16, 20]
+            fingers_in_save = 0
+            for fid in fingertip_ids:
+                cx, cy = int(right_hand.landmark[fid].x * w), int(right_hand.landmark[fid].y * h)
+                if save_x1 <= cx <= save_x2 and save_y1 <= cy <= save_y2:
+                    fingers_in_save += 1
 
-            if all_in_save and not save_in_box:
+            if fingers_in_save >= 3 and not save_in_box:
                 black_bg = np.zeros((h, w, 3), dtype=np.uint8)
                 for path in arr:
                     if len(path) >= 2:
@@ -166,25 +167,28 @@ def main():
                 filename = os.path.join("images", f"drawing_{int(time.time()*1000)}.png")
                 cv2.imwrite(filename, black_bg)
                 save_in_box = True
+                save_message_time = time.time()
+                arr = []
+                cur = []
+                draw = False
                 cv2.rectangle(img, (save_x1, save_y1), (save_x2, save_y2), (0, 255, 255), cv2.FILLED)
-            elif not all_in_save:
+            elif fingers_in_save < 3:
                 save_in_box = False
 
-            # Check if right hand is in RESET box
-            all_in_reset = True
-            for lmk in right_hand.landmark:
-                cx, cy = int(lmk.x * w), int(lmk.y * h)
-                if not (reset_x1 <= cx <= reset_x2 and reset_y1 <= cy <= reset_y2):
-                    all_in_reset = False
-                    break
+            # Check if at least 3 fingertips are in RESET box
+            fingers_in_reset = 0
+            for fid in fingertip_ids:
+                cx, cy = int(right_hand.landmark[fid].x * w), int(right_hand.landmark[fid].y * h)
+                if reset_x1 <= cx <= reset_x2 and reset_y1 <= cy <= reset_y2:
+                    fingers_in_reset += 1
 
-            if all_in_reset and not reset_in_box:
+            if fingers_in_reset >= 3 and not reset_in_box:
                 arr = []
                 cur = []
                 draw = False
                 reset_in_box = True
                 cv2.rectangle(img, (reset_x1, reset_y1), (reset_x2, reset_y2), (0, 255, 255), cv2.FILLED)
-            elif not all_in_reset:
+            elif fingers_in_reset < 3:
                 reset_in_box = False
 
             # Drawing cursor
@@ -206,7 +210,11 @@ def main():
             draw = False
             sx = None
 
-        cv2.imshow('Ramadan Pen', img)
+        # Show save notification for 2 seconds
+        if time.time() - save_message_time < 2:
+            cv2.putText(img, "Gambar Disimpan!", (w // 2 - 200, h // 2), cv2.FONT_HERSHEY_SIMPLEX, 1.5, (0, 255, 255), 3, cv2.LINE_AA)
+
+        cv2.imshow('Kana Practice', img)
 
         if cv2.waitKey(1) & 0xFF == 27:
             break
